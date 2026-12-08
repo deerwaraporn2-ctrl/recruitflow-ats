@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Demo data lives in src/lib/demo-data.ts; pages read tenant-scoped rows via useScopedData (src/components/rf/use-scope.ts) so swapping to Supabase + RLS touches one place.
+- Signed-in pages sit under the pathless src/routes/_app.tsx layout (sidebar + top bar); / is the login page.
+- The admin/customer toggle in the top bar is a demo-only stand-in for the real user role.
