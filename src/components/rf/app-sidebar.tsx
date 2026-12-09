@@ -1,10 +1,11 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Briefcase, Building2, KanbanSquare, LayoutDashboard, LogOut, ShieldCheck, Users } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { useRole } from "./role-context";
+import { supabase } from "@/lib/supabase";
 
 const adminItems = [
   { title: "Admin dashboard", url: "/admin", icon: ShieldCheck },
@@ -20,8 +21,17 @@ const workspaceItems = [
 
 export function AppSidebar() {
   const { role } = useRole();
+  const navigate = useNavigate();
   const path = useRouterState({ select: (r) => r.location.pathname });
   const isActive = (url: string) => path === url || (url !== "/admin" && path.startsWith(url + "/"));
+  const signOut = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      console.error("Unable to sign out:", error);
+      return;
+    }
+    await navigate({ to: "/", replace: true });
+  };
 
   return (
     <Sidebar collapsible="icon">
@@ -66,8 +76,8 @@ export function AppSidebar() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild tooltip="Sign out">
-              <Link to="/"><LogOut /><span>Sign out</span></Link>
+            <SidebarMenuButton tooltip="Sign out" onClick={() => void signOut()}>
+              <LogOut /><span>Sign out</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

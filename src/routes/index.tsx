@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -21,11 +22,46 @@ export const Route = createFileRoute("/")({
 
 function Login() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("waraporn@recruitflow.io");
-  // Prototype only: no real authentication yet.
-  const submit = (e: React.FormEvent) => {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    navigate({ to: email.endsWith("@recruitflow.io") ? "/admin" : "/dashboard" });
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({ email, password });
+      if (authError) throw authError;
+      if (!authData.user) throw new Error("Sign-in succeeded without a user profile.");
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", authData.user.id)
+        .single();
+
+      if (profileError) {
+        if (profileError.code === "PGRST116") {
+          throw new Error("Your account profile was not found. Please contact your administrator.");
+        }
+        throw profileError;
+      }
+
+      if (profile.role === "platform_admin") {
+        await navigate({ to: "/admin" });
+      } else if (profile.role === "customer") {
+        await navigate({ to: "/dashboard" });
+      } else {
+        throw new Error("Your account has an unsupported role. Please contact your administrator.");
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to sign in. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -45,13 +81,13 @@ function Login() {
             </div>
             <div className="space-y-2">
               <div className="flex justify-between"><Label htmlFor="password">Password</Label><span className="text-xs text-primary">Forgot password?</span></div>
-              <Input id="password" type="password" defaultValue="demo-password" required />
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
-            <Button type="submit" className="w-full">Sign in</Button>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? "Signing in…" : "Sign in"}
+            </Button>
           </form>
-          <p className="mt-6 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-            Demo: an <b>@recruitflow.io</b> email opens the Platform Admin view; any other email opens the customer view.
-          </p>
         </div>
       </div>
       <div className="hidden flex-col justify-center gap-8 border-l bg-secondary p-16 lg:flex">
