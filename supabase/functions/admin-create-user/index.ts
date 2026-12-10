@@ -11,6 +11,7 @@ type CreateUserRequest = {
   email?: unknown;
   role?: unknown;
   companyId?: unknown;
+  password?: unknown;
 };
 
 function respond(body: Record<string, unknown>, status = 200) {
@@ -46,12 +47,14 @@ Deno.serve(async (request) => {
       .maybeSingle();
 
     if (callerProfileError) {
-      console.error("Could not verify caller profile role:", {
-        code: callerProfileError.code,
-        message: callerProfileError.message,
-        details: callerProfileError.details,
-        hint: callerProfileError.hint,
-      });
+      console.error(
+        `Could not verify caller profile role: ${JSON.stringify({
+          code: callerProfileError.code,
+          message: callerProfileError.message,
+          details: callerProfileError.details,
+          hint: callerProfileError.hint,
+        })}`,
+      );
       return respond({ error: "Could not verify the caller's role." }, 500);
     }
     if (callerProfile?.role !== "platform_admin") return respond({ error: "Only platform admins can create accounts." }, 403);
@@ -67,9 +70,11 @@ Deno.serve(async (request) => {
     const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
     const role = payload.role;
     const companyId = typeof payload.companyId === "string" ? payload.companyId : null;
+    const password = typeof payload.password === "string" ? payload.password : "";
 
     if (fullName.length < 2 || fullName.length > 120) return respond({ error: "Enter a name between 2 and 120 characters." }, 400);
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({ error: "Enter a valid email address." }, 400);
+    if (password.length < 8 || password.length > 72) return respond({ error: "The temporary password must be 8–72 characters." }, 400);
     if (role !== "platform_admin" && role !== "customer") return respond({ error: "Choose a supported account role." }, 400);
     if (role === "customer" && !companyId) return respond({ error: "Customer accounts must be linked to a company." }, 400);
     if (role === "platform_admin" && companyId) return respond({ error: "Platform admin accounts cannot be linked to a customer company." }, 400);
@@ -84,26 +89,48 @@ Deno.serve(async (request) => {
       if (!company) return respond({ error: "The selected company was not found." }, 400);
     }
 
-    const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
-      data: { full_name: fullName },
+    // Create the user directly with a temporary password (no email is sent, so no email rate limits).
+    const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
     });
-    if (inviteError) return respond({ error: inviteError.message }, 400);
-    if (!inviteData.user) return respond({ error: "Auth did not return the invited user." }, 500);
+    if (createError) {
+      console.error(`createUser failed: ${JSON.stringify({ status: createError.status, code: createError.code, message: createError.message })}`);
+      const alreadyExists = createError.code === "email_exists" || /already (been )?registered/i.test(createError.message);
+      if (alreadyExists) return respond({ error: "An account with this email already exists." }, 409);
+      return respond({ error: createError.message }, createError.status && createError.status < 500 ? createError.status : 500);
+    }
+    if (!created.user) return respond({ error: "Auth did not return the new user." }, 500);
+    const newUserId = created.user.id;
 
-    const { error: profileError } = await adminClient.from("profiles").insert({
-      id: inviteData.user.id,
+    // Upsert (not insert) so this also works if a database trigger already created a profile row.
+    const { error: profileError } = await adminClient.from("profiles").upsert({
+      id: newUserId,
+      full_name: fullName,
+      email,
       role,
       company_id: role === "customer" ? companyId : null,
-    });
+    }, { onConflict: "id" });
 
     if (profileError) {
-      await adminClient.auth.admin.deleteUser(inviteData.user.id);
-      return respond({ error: "The invitation was created, but the profile could not be saved." }, 500);
+      console.error(
+        `Could not save new user's profile: ${JSON.stringify({
+          code: profileError.code,
+          message: profileError.message,
+          details: profileError.details,
+          hint: profileError.hint,
+        })}`,
+      );
+      const { error: cleanupError } = await adminClient.auth.admin.deleteUser(newUserId);
+      if (cleanupError) console.error(`Cleanup failed, orphan auth user ${newUserId}: ${cleanupError.message}`);
+      return respond({ error: `The profile could not be saved: ${profileError.message}` }, 500);
     }
 
     return respond({
       account: {
-        id: inviteData.user.id,
+        id: newUserId,
         name: fullName,
         email,
         role: role === "platform_admin" ? "Platform Admin" : "Customer Admin",
@@ -111,7 +138,8 @@ Deno.serve(async (request) => {
         lastActive: "Never",
       },
     }, 201);
-  } catch {
+  } catch (unexpected) {
+    console.error("admin-create-user unexpected error:", unexpected);
     return respond({ error: "Account creation failed unexpectedly." }, 500);
   }
 });

@@ -1,10 +1,11 @@
 import { Outlet, createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { Bell, Search } from "lucide-react";
+import { Bell } from "lucide-react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/rf/app-sidebar";
 import { RoleProvider, useRole } from "@/components/rf/role-context";
 import { Avatar } from "@/components/rf/ui-bits";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -65,7 +66,9 @@ function ProtectedApp() {
 }
 
 function TopBar() {
-  const { role, user } = useRole();
+  const { role, user, companies, activeCompanyId, setActiveCompanyId } = useRole();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const showCompanySwitcher = role === "admin" && !pathname.startsWith("/admin");
   const metadataName = user?.user_metadata?.["full_name"];
   const userName = typeof metadataName === "string" && metadataName ? metadataName : user?.email ?? "RecruitFlow user";
   const subtitle = role === "admin" ? "Platform Admin" : "Customer";
@@ -73,11 +76,17 @@ function TopBar() {
   return (
     <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-card/80 px-4 backdrop-blur sm:px-6">
       <SidebarTrigger />
-      <div className="relative hidden max-w-sm flex-1 md:block">
-        <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input placeholder="Search jobs, candidates…" className="h-9 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-hidden focus:ring-2 focus:ring-ring/30" />
-      </div>
       <div className="ml-auto flex items-center gap-3">
+        {showCompanySwitcher && (
+          // Admins work "on behalf of" a customer by choosing their company here.
+          <Select value={activeCompanyId ?? "all"} onValueChange={(v) => setActiveCompanyId(v === "all" ? null : v)}>
+            <SelectTrigger className="h-9 w-56 bg-card" aria-label="Working as company"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All companies</SelectItem>
+              {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
         <button className="hidden size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted sm:grid" aria-label="Notifications"><Bell className="size-4" /></button>
         <div className="hidden items-center gap-2 lg:flex">
           <Avatar name={userName} className="size-8" />

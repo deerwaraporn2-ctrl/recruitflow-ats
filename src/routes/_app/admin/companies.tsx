@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Avatar, PageHeader, StatusBadge } from "@/components/rf/ui-bits";
-import { accounts as demoAccounts, type Account } from "@/lib/demo-data";
+import { type Account } from "@/lib/demo-data";
+import { formatDate } from "@/lib/recruit-data";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/_app/admin/companies")({
@@ -46,6 +47,7 @@ function CreateDialog({ kind, onAccountCreated, onCompanyCreated }: {
   const [companyError, setCompanyError] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [accountRole, setAccountRole] = useState<"platform_admin" | "customer">("customer");
   const [companyId, setCompanyId] = useState("");
   const [companyOptions, setCompanyOptions] = useState<CompanyOption[]>([]);
@@ -85,14 +87,27 @@ function CreateDialog({ kind, onAccountCreated, onCompanyCreated }: {
           email: email.trim(),
           role: accountRole,
           companyId: accountRole === "customer" ? companyId : null,
+          password,
         },
       });
 
-      if (invokeError) throw new Error(invokeError.message);
+      if (invokeError) {
+        // The real message from the Edge Function is in the response body, not in invokeError.message.
+        let message = invokeError.message;
+        const context = (invokeError as { context?: Response }).context;
+        if (context && typeof context.json === "function") {
+          try {
+            const body = await context.json();
+            if (body?.error) message = body.error;
+          } catch { /* keep the generic message */ }
+        }
+        throw new Error(message);
+      }
       if (!data?.account) throw new Error("Account was created, but the response was incomplete.");
 
-      onAccountCreated(data.account as Account);
-      setSuccess(`Invitation sent to ${email.trim()}.`);
+      onAccountCreated({ ...(data.account as Account), lastActive: formatDate(new Date().toISOString()) });
+      setSuccess(`Account created. ${email.trim()} can now log in with the temporary password.`);
+      setPassword("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create account. Please try again.");
     } finally {
@@ -147,6 +162,7 @@ function CreateDialog({ kind, onAccountCreated, onCompanyCreated }: {
           <form onSubmit={createAccount} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="account-name">Full name</Label><Input id="account-name" value={fullName} onChange={(event) => setFullName(event.target.value)} required /></div>
             <div className="space-y-2"><Label htmlFor="account-email">Email</Label><Input id="account-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+            <div className="space-y-2"><Label htmlFor="account-password">Temporary password</Label><Input id="account-password" type="text" autoComplete="new-password" minLength={8} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} required /><p className="text-xs text-muted-foreground">At least 8 characters. Share it with the new user.</p></div>
             <div className="space-y-2">
               <Label htmlFor="account-role">Role</Label>
               <Select value={accountRole} onValueChange={(value) => { setAccountRole(value as "platform_admin" | "customer"); setCompanyId(""); }}>
@@ -188,7 +204,8 @@ function CreateDialog({ kind, onAccountCreated, onCompanyCreated }: {
 
 function CompaniesPage() {
   const [tab, setTab] = useState("companies");
-  const [accountRows, setAccountRows] = useState(demoAccounts);
+  const [accountRows, setAccountRows] = useState<Account[]>([]);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
   const [companyRows, setCompanyRows] = useState<CompanyRow[]>([]);
   const [jobCounts, setJobCounts] = useState<Record<string, number>>({});
   const [companiesLoading, setCompaniesLoading] = useState(true);
@@ -222,7 +239,30 @@ function CompaniesPage() {
       setCompaniesLoading(false);
     };
 
+    const loadAccounts = async () => {
+      // Real user accounts from public.profiles (platform admins can read all rows via RLS).
+      const { data, error: profilesError } = await supabase
+        .from("profiles")
+        .select("id, full_name, email, role, company_id, created_at")
+        .order("created_at", { ascending: false });
+      if (!active) return;
+      if (profilesError) {
+        setAccountsError(profilesError.message);
+        return;
+      }
+      setAccountsError(null);
+      setAccountRows((data ?? []).map((p) => ({
+        id: p.id as string,
+        name: p.full_name as string,
+        email: p.email as string,
+        role: p.role === "platform_admin" ? "Platform Admin" : "Customer Admin",
+        companyId: (p.company_id as string | null) ?? null,
+        lastActive: formatDate(p.created_at as string),
+      })));
+    };
+
     void loadCompanies();
+    void loadAccounts();
     return () => { active = false; };
   }, []);
 
@@ -255,16 +295,17 @@ function CompaniesPage() {
         </TabsContent>
         <TabsContent value="accounts" className="mt-4 overflow-x-auto rounded-xl border bg-card">
           <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Company</TableHead><TableHead>Last active</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Role</TableHead><TableHead>Company</TableHead><TableHead>Created</TableHead></TableRow></TableHeader>
             <TableBody>
               {accountRows.map((a) => (
                 <TableRow key={a.id}>
                   <TableCell><div className="flex items-center gap-3"><Avatar name={a.name} /><div><p className="font-medium">{a.name}</p><p className="text-xs text-muted-foreground">{a.email}</p></div></div></TableCell>
                   <TableCell>{a.role}</TableCell>
-                  <TableCell>{companyRows.find((company) => company.id === a.companyId)?.name ?? <span className="text-muted-foreground">All companies</span>}</TableCell>
+                  <TableCell>{companyRows.find((company) => company.id === a.companyId)?.name ?? <span className="text-muted-foreground">{a.companyId ? "—" : "All companies"}</span>}</TableCell>
                   <TableCell>{a.lastActive}</TableCell>
                 </TableRow>
               ))}
+              {accountsError && <TableRow><TableCell colSpan={4} className="py-10 text-center text-destructive">Could not load accounts: {accountsError}</TableCell></TableRow>}
             </TableBody>
           </Table>
         </TabsContent>
