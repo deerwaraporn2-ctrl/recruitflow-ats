@@ -3,7 +3,9 @@ import { supabase } from "@/lib/supabase";
 import { useRole } from "@/components/rf/role-context";
 import { STAGES, type Stage } from "@/lib/demo-data";
 
-export type JobRow = { id: string; title: string; company_id: string; created_at: string };
+export const JOB_STATUSES = ["Open", "On hold", "Closed"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+export type JobRow = { id: string; title: string; status: JobStatus; company_id: string; created_at: string };
 export type CandidateRow = {
   id: string;
   company_id: string;
@@ -54,7 +56,7 @@ export function useRecruitData() {
     };
 
     const [jobsResult, candidatesResult, applicationsResult] = await Promise.all([
-      scoped("jobs", "id, title, company_id, created_at"),
+      scoped("jobs", "id, title, status, company_id, created_at"),
       scoped("candidates", "id, company_id, full_name, email, phone, linkedin_url, created_at"),
       scoped("applications", "id, company_id, job_id, candidate_id, stage, created_at"),
     ]);

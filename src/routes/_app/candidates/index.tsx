@@ -33,7 +33,8 @@ function AddCandidateDialog({ jobs, onCreated }: { jobs: JobRow[]; onCreated: ()
   const [jobId, setJobId] = useState(NO_JOB);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const companyJobs = jobs.filter((j) => j.company_id === targetCompanyId);
+  // Closed jobs are not offered for new candidates.
+  const companyJobs = jobs.filter((j) => j.company_id === targetCompanyId && j.status !== "Closed");
   const companyName = companies.find((c) => c.id === targetCompanyId)?.name;
 
   const reset = () => { setFullName(""); setEmail(""); setPhone(""); setLinkedin(""); setJobId(NO_JOB); setError(null); };

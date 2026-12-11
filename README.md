@@ -18,6 +18,8 @@ Demo logins are shared privately (no credentials in this repo). All companies an
 | 6 | As a customer I can filter the kanban by job and candidate name | Recruitment board filters |
 | 7 | As an admin I can do everything a customer can, on their behalf | Company switcher at the top right of Dashboard, Jobs, Candidates and Recruitment board |
 
+**Extra:** jobs have a status (Open / On hold / Closed) with filters, and jobs and candidates can be edited and deleted (with confirmation).
+
 ## Tech stack
 
 - **Frontend:** React 19, TypeScript, TanStack Start/Router, Tailwind CSS, shadcn/ui (generated with Lovable, then developed in VS Code)
@@ -75,7 +77,8 @@ supabase functions deploy admin-create-user
 
 - **Accounts get a temporary password set by the admin** instead of an invitation email. A first customer does not need email delivery, and Supabase's built-in email is heavily rate-limited (custom SMTP would be the next step).
 - Each customer user belongs to exactly one company.
-- Jobs only have a title for now; status, location and description can be added later.
+- Jobs have a title and a status (Open / On hold / Closed); location and description can be added later. Closed jobs are not offered when adding a candidate.
+- Deleting a job removes its cards from the board but keeps the candidates; deleting a candidate removes them and all their cards.
 - One candidate can be linked to several jobs; each link has its own kanban stage.
 - All demo data is fictional and LinkedIn links are placeholders.
 
@@ -87,5 +90,5 @@ supabase functions deploy admin-create-user
 ## Next steps
 
 - Invitation emails via custom SMTP and a "set password" page
-- Edit/delete for jobs and candidates, job status
+- Users can change their own password after the first login
 - CV upload (Supabase Storage) and a simple AI-assisted CV assessment
