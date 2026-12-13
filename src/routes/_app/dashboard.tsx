@@ -18,7 +18,7 @@ function Dashboard() {
   const { jobs, candidates, applications } = useRecruitData();
   const { user } = useRole();
   const fullName = typeof user?.user_metadata?.["full_name"] === "string" ? (user.user_metadata["full_name"] as string) : "";
-  const firstName = fullName.trim().split(" ")[0] || "there";
+  const displayName = fullName.trim() || "there";
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const apps = applications.map((a) => ({
@@ -32,7 +32,7 @@ function Dashboard() {
 
   return (
     <>
-      <PageHeader title={`${greeting}, ${firstName}`} description="Here's where your hiring stands today." />
+      <PageHeader title={`${greeting}, ${displayName}`} description="Here's where your hiring stands today." />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Jobs" value={jobs.length} icon={Briefcase} />
         <StatCard label="Active candidates" value={apps.filter((a) => a.stage !== "Hired" && a.stage !== "Rejected").length} icon={Users} tone="rose" />
